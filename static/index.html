@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Tutor</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f7;--card:#fff;--ink:#13233a;--accent:#0b6e79;--line:#c5d3df}
+@media(prefers-color-scheme:dark){:root{--bg:#101b2a;--card:#192739;--ink:#e8f0f7;--accent:#5fd0d8;--line:#33475f}}
+body{margin:0 auto;max-width:46rem;padding:1rem;background:var(--bg);color:var(--ink);font:1rem/1.6 system-ui,sans-serif}
+h1{margin:0;font-family:Georgia,serif}
+.wave{display:block;width:100%;height:28px;color:var(--accent)}
+input,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.5rem}
+button{border-color:var(--accent);cursor:pointer}button:disabled,input:disabled{opacity:.5}
+#log{min-height:18rem;margin:1rem 0}
+.q{margin:1rem 0 .5rem auto;width:fit-content;max-width:80%;border-bottom:2px solid var(--accent)}
+.a{background:var(--card);padding:.8rem 1rem;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+img{display:block;max-width:100%;max-height:300px;margin-top:.6rem;background:#fff}
+small{display:block;opacity:.75}
+form{display:flex;gap:.5rem}#q{flex:1;min-width:0}
+</style></head><body>
+<h1>AI Tutor</h1>
+<svg class="wave" viewBox="0 0 400 28" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M0 14Q10 0 20 14T40 14T60 14T80 14Q95 4 110 14T140 14T170 14Q190 8 210 14T250 14T290 14Q320 11 350 14T400 14"/></svg>
+<p><input type="file" id="file" accept=".pdf" aria-label="Chapter PDF"> <button id="up">Upload chapter</button></p>
+<p id="status" role="status">Upload a chapter PDF to start asking questions.</p>
+<div id="log" aria-live="polite"></div>
+<form id="form"><input id="q" maxlength="500" placeholder="Ask about the chapter" aria-label="Question" disabled><button id="send" disabled>Send</button></form>
+<script>
+let topic=null;
+const $=id=>document.getElementById(id);
+function add(tag,cls,text,parent=$('log')){const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.appendChild(e);return e}
+async function api(url,options){
+  const r=await fetch(url,options), j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(typeof j.detail==='string'?j.detail:'Request failed. Check your input and try again.');
+  return j;
+}
+$('up').onclick=async()=>{
+  const f=$('file').files[0];
+  if(!f){$('status').textContent='Choose a PDF first.';return}
+  const body=new FormData();body.append('file',f);
+  $('up').disabled=$('q').disabled=$('send').disabled=true;$('status').textContent='Reading the chapter. This can take a minute.';
+  try{const j=await api('/upload',{method:'POST',body});topic=j.topicId;$('log').textContent='';
+      $('status').textContent=`Ready: ${j.pages} pages, ${j.chunks} chunks.`}
+  catch(e){$('status').textContent=e.message}
+  $('up').disabled=false;$('q').disabled=$('send').disabled=!topic;
+};
+$('form').onsubmit=async ev=>{
+  ev.preventDefault();
+  const question=$('q').value.trim();if(!question||!topic||$('send').disabled)return;
+  $('q').value='';$('send').disabled=true;
+  add('p','q',question);const box=add('div','a','Thinking...');
+  try{
+    const j=await api('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topicId:topic,question})});
+    box.textContent=j.answer;
+    if(j.image){const i=add('img','','',box);i.src=j.image.url;i.alt=j.image.title;add('small','',j.image.title,box)}
+    if(j.sources.length)add('small','','Searched pages: '+[...new Set(j.sources.flatMap(s=>s.pages))].join(', '),box);
+  }catch(e){box.textContent=e.message}
+  $('send').disabled=false;
+};
+</script></body></html>
